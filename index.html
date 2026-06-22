@@ -1,0 +1,138 @@
+using UnityEngine;
+
+[RequireComponent(typeof(CharacterController))]
+public class FPSController : MonoBehaviour
+{
+    [Header("Movement Settings")]
+    public float walkSpeed = 6.0f;
+    public float gravity = 20.0f;
+    private CharacterController characterController;
+    private Vector3 moveDirection = Vector3.zero;
+
+    [Header("Look Settings")]
+    public Transform playerCamera;
+    public float mouseSensitivity = 2.0f;
+    public float lookXLimit = 85.0f;
+    private float rotationX = 0;
+
+    [Header("Weapon Settings")]
+    public int maxAmmo = 30;
+    private int currentAmmo;
+    public float fireRate = 0.1f;
+    private float nextFireTime = 0f;
+    public Transform weaponMuzzle;
+
+    [Header("Mobile UI Inputs (Optional Linkage)")]
+    public bool isMobilePlatform = false;
+    [HideInInspector] public Vector2 mobileMoveInput;
+    [HideInInspector] public Vector2 mobileLookInput;
+
+    void Start()
+    {
+        characterController = GetComponent<CharacterController>();
+        currentAmmo = maxAmmo;
+
+        // Auto-detect platform or force via inspector
+        #if UNITY_ANDROID && !UNITY_EDITOR
+        isMobilePlatform = true;
+        #endif
+
+        if (!isMobilePlatform)
+        {
+            // Lock cursor for PC gameplay
+            Cursor.lockState = CursorLockMode.Locked;
+            Cursor.visible = false;
+        }
+    }
+
+    void Update()
+    {
+        HandleMovement();
+        HandleLook();
+        HandleShooting();
+    }
+
+    private void HandleMovement()
+    {
+        // 1. Get raw inputs based on platform
+        float moveDirectionY = moveDirection.y;
+        float forwardInput = isMobilePlatform ? mobileMoveInput.y : Input.GetAxis("Vertical");
+        float sidewaysInput = isMobilePlatform ? mobileMoveInput.x : Input.GetAxis("Horizontal");
+
+        // 2. Calculate local movement vectors
+        Vector3 forward = transform.TransformDirection(Vector3.forward);
+        Vector3 right = transform.TransformDirection(Vector3.right);
+        
+        moveDirection = (forward * forwardInput) + (right * sidewaysInput);
+        moveDirection *= walkSpeed;
+
+        // 3. Apply gravity frame-by-frame
+        if (!characterController.isGrounded)
+        {
+            moveDirectionY -= gravity * Time.deltaTime;
+        }
+        else
+        {
+            moveDirectionY = -0.5f; // Keep grounded connection tight
+        }
+
+        moveDirection.y = moveDirectionY;
+
+        // 4. Move the physical controller
+        characterController.Move(moveDirection * Time.deltaTime);
+    }
+
+    private void HandleLook()
+    {
+        // 1. Get looking rotations
+        float mouseX = isMobilePlatform ? mobileLookInput.x : Input.GetAxis("Mouse X") * mouseSensitivity;
+        float mouseY = isMobilePlatform ? mobileLookInput.y : Input.GetAxis("Mouse Y") * mouseSensitivity;
+
+        // 2. Vertical Camera Look (Clamped to prevent flipping upside down)
+        rotationX -= mouseY;
+        rotationX = Mathf.Clamp(rotationX, -lookXLimit, lookXLimit);
+        playerCamera.localRotation = Quaternion.Euler(rotationX, 0, 0);
+
+        // 3. Horizontal Player Body Rotation
+        transform.Rotate(Vector3.up * mouseX);
+    }
+
+    private void HandleShooting()
+    {
+        // Check for shooting triggers (Left click on PC, or script function called by Mobile UI button)
+        bool pcShootTrigger = !isMobilePlatform && Input.GetButton("Fire1");
+        
+        if (pcShootTrigger)
+        {
+            ExecuteShot();
+        }
+    }
+
+    // Call this public method directly from your Android UI Shoot Button event handler
+    public void ExecuteShot()
+    {
+        if (Time.time >= nextFireTime && currentAmmo > 0)
+        {
+            nextFireTime = Time.time + fireRate;
+            currentAmmo--;
+
+            Debug.Log($"Weapon Fired! Ammo left: {currentAmmo}/{maxAmmo}");
+
+            // Execute standard raycast hit detection out from camera center
+            RaycastHit hit;
+            if (Physics.Raycast(playerCamera.position, playerCamera.forward, out hit, 100f))
+            {
+                Debug.Log($"Hit Target: {hit.transform.name} at point {hit.point}");
+                
+                // Example check for enemy layer components
+                // hit.transform.GetComponent<EnemyHealth>()?.TakeDamage(25);
+            }
+        }
+    }
+
+    public void Reload()
+    {
+        currentAmmo = maxAmmo;
+        Debug.Log("Weapon Reloaded!");
+    }
+}
